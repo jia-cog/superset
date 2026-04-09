@@ -2255,10 +2255,12 @@ PREVENT_UNSAFE_DEFAULT_URLS_ON_DATASET = True
 
 # Define a list of allowed URLs for dataset data imports (v1).
 # Simple example to only allow URLs that belong to certain domains:
-# ALLOWED_IMPORT_URL_DOMAINS = [
+# DATASET_IMPORT_ALLOWED_DATA_URLS = [
 #     r"^https://.+\.domain1\.com\/?.*", r"^https://.+\.domain2\.com\/?.*"
 # ]
-DATASET_IMPORT_ALLOWED_DATA_URLS = [r".*"]
+# By default, no URLs are allowed for dataset imports to prevent SSRF attacks.
+# Administrators must explicitly configure allowed URL patterns.
+DATASET_IMPORT_ALLOWED_DATA_URLS: list[str] = []
 
 # Path used to store SSL certificates that are generated when using custom certs.
 # Defaults to temporary directory.
