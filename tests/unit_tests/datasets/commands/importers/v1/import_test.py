@@ -590,6 +590,10 @@ def test_import_column_allowed_data_url(
 
     mocker.patch.object(security_manager, "can_access", return_value=True)
 
+    # Explicitly allow the URL used in this test since the default allowlist
+    # is now empty (secure-by-default).
+    current_app.config["DATASET_IMPORT_ALLOWED_DATA_URLS"] = [r".*"]
+
     engine = db.session.get_bind()
     SqlaTable.metadata.create_all(engine)  # pylint: disable=no-member
 
