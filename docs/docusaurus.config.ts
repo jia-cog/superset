@@ -805,6 +805,7 @@ const config: Config = {
       appId: 'WR5FASX5ED',
       apiKey: 'd0d22810f2e9b614ffac3a73b26891fe',
       indexName: 'superset-apache',
+      searchPagePath: 'search',
     },
     mermaid: {
       theme: { light: 'neutral', dark: 'dark' },
