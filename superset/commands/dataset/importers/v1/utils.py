@@ -19,6 +19,7 @@ import logging
 import re
 from typing import Any
 from urllib import request
+from urllib.parse import urlparse
 
 import pandas as pd
 from flask import current_app as app
@@ -80,14 +81,34 @@ def get_dtype(df: pd.DataFrame, dataset: SqlaTable) -> dict[str, VisitableType]:
     }
 
 
+# Schemes that are never allowed for dataset data imports, regardless of
+# the configured allowlist.  ``file://`` in particular would allow local
+# file reads (CWE-918 / SSRF) and ``ftp://`` is an uncommon legacy protocol
+# that carries similar risks.
+BLOCKED_URI_SCHEMES = {"file", "ftp"}
+
+
 def validate_data_uri(data_uri: str) -> None:
     """
     Validate that the data URI is configured on DATASET_IMPORT_ALLOWED_URLS
     has a valid URL.
 
+    The function enforces two layers of protection:
+    1. A scheme blocklist that always rejects dangerous schemes such as
+       ``file://`` and ``ftp://``, preventing local file reads and SSRF
+       regardless of the allowlist configuration.
+    2. A regex-based allowlist (``DATASET_IMPORT_ALLOWED_DATA_URLS``) that
+       defaults to **empty** so that no URLs are permitted unless an
+       administrator explicitly opts in.
+
     :param data_uri:
     :return:
     """
+    # Always reject blocked schemes (e.g. file://, ftp://)
+    parsed = urlparse(data_uri)
+    if parsed.scheme.lower() in BLOCKED_URI_SCHEMES:
+        raise DatasetForbiddenDataURI()
+
     allowed_urls = app.config["DATASET_IMPORT_ALLOWED_DATA_URLS"]
     for allowed_url in allowed_urls:
         try:

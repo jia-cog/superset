@@ -590,6 +590,10 @@ def test_import_column_allowed_data_url(
 
     mocker.patch.object(security_manager, "can_access", return_value=True)
 
+    # Explicitly allow the URL used in this test since the default allowlist
+    # is now empty (secure-by-default).
+    current_app.config["DATASET_IMPORT_ALLOWED_DATA_URLS"] = [r".*"]
+
     engine = db.session.get_bind()
     SqlaTable.metadata.create_all(engine)  # pylint: disable=no-member
 
@@ -783,3 +787,76 @@ def test_validate_data_uri(allowed_urls, data_uri, expected, exception_class):
     else:
         with pytest.raises(exception_class):
             validate_data_uri(data_uri)
+
+
+@pytest.mark.parametrize(
+    "data_uri",
+    [
+        "file:///etc/passwd",
+        "file:///etc/shadow",
+        "file:///proc/self/environ",
+        "file:///home/user/.ssh/id_rsa",
+        "FILE:///etc/passwd",
+        "File:///etc/hosts",
+    ],
+)
+def test_validate_data_uri_blocks_file_scheme(data_uri):
+    """file:// URIs must always be rejected regardless of allowlist config."""
+    # Even with a permissive allowlist, file:// should be blocked
+    current_app.config["DATASET_IMPORT_ALLOWED_DATA_URLS"] = [r".*"]
+    with pytest.raises(DatasetForbiddenDataURI):
+        validate_data_uri(data_uri)
+
+
+@pytest.mark.parametrize(
+    "data_uri",
+    [
+        "ftp://evil.com/data.csv",
+        "FTP://evil.com/data.csv",
+        "ftp://192.168.1.1/secret.csv",
+    ],
+)
+def test_validate_data_uri_blocks_ftp_scheme(data_uri):
+    """ftp:// URIs must always be rejected regardless of allowlist config."""
+    current_app.config["DATASET_IMPORT_ALLOWED_DATA_URLS"] = [r".*"]
+    with pytest.raises(DatasetForbiddenDataURI):
+        validate_data_uri(data_uri)
+
+
+def test_validate_data_uri_default_empty_allowlist_blocks_all():
+    """With the default empty allowlist, all URLs should be rejected."""
+    current_app.config["DATASET_IMPORT_ALLOWED_DATA_URLS"] = []
+    with pytest.raises(DatasetForbiddenDataURI):
+        validate_data_uri("https://example.com/data.csv")
+    with pytest.raises(DatasetForbiddenDataURI):
+        validate_data_uri("http://example.com/data.csv")
+
+
+def test_validate_data_uri_blocks_cloud_metadata_ssrf():
+    """Cloud metadata SSRF endpoints must be rejected by default empty allowlist."""
+    current_app.config["DATASET_IMPORT_ALLOWED_DATA_URLS"] = []
+    # AWS metadata endpoint
+    with pytest.raises(DatasetForbiddenDataURI):
+        validate_data_uri("http://169.254.169.254/latest/meta-data/")
+    # GCP metadata endpoint
+    with pytest.raises(DatasetForbiddenDataURI):
+        validate_data_uri("http://metadata.google.internal/computeMetadata/v1/")
+
+
+def test_validate_data_uri_file_scheme_blocked_even_with_matching_allowlist():
+    """file:// must be blocked even if the allowlist explicitly matches it."""
+    current_app.config["DATASET_IMPORT_ALLOWED_DATA_URLS"] = [r"^file://.*"]
+    with pytest.raises(DatasetForbiddenDataURI):
+        validate_data_uri("file:///etc/passwd")
+
+
+def test_validate_data_uri_allows_https_with_explicit_allowlist():
+    """https:// URLs should be allowed when explicitly added to allowlist."""
+    current_app.config["DATASET_IMPORT_ALLOWED_DATA_URLS"] = [
+        r"^https://trusted\.example\.com/.*"
+    ]
+    # Should pass - matches allowlist
+    validate_data_uri("https://trusted.example.com/data.csv")
+    # Should fail - does not match allowlist
+    with pytest.raises(DatasetForbiddenDataURI):
+        validate_data_uri("https://untrusted.example.com/data.csv")
